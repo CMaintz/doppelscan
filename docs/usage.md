@@ -203,6 +203,7 @@ can gate CI in a codebase that already has some.
 ```sh
 doppelscan check                  # the working tree vs HEAD
 doppelscan check --base main      # a whole branch vs where it left main
+doppelscan check --base MERGE_HEAD --exact-base   # a merge in progress vs what it merges in
 doppelscan baseline               # accept today's duplication...
 doppelscan check                  # ...then fail only on new duplication
 doppelscan baseline --prune       # shrink the baseline after a cleanup
@@ -213,6 +214,14 @@ HEAD, so cleanups that landed on `main` after the branch forked do not count
 against it. The revision is read from git's object store (no checkout), with
 the same files, filters and options as the working-tree scan; when the local
 branch does not exist, `origin/<rev>` is used, as on a CI checkout.
+
+`--exact-base` compares against the `--base` revision itself, with no
+merge-base. Use it while a branch merges its target in: HEAD is still the
+branch's old tip, so the merge-base with `MERGE_HEAD` is the old base, and
+every clone the target gained since would count as the branch's.
+`doppelscan check --base MERGE_HEAD --exact-base` reports only what the merge
+result adds over the target: the branch's own work and the conflict
+resolutions.
 
 Without `--base`, `check` uses the nearest `.doppelscan-baseline.json` in the
 scanned directory or above it (up to the repository root), and HEAD when
