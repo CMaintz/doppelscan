@@ -100,10 +100,16 @@ fn relative(dir: &Path, path: &Path) -> Option<String> {
 
 /// The commit a change to `rev` started from: the merge-base with HEAD, so
 /// work that landed on `rev` after the branch forked does not count as the
-/// branch's own. A missing local branch falls back to `origin/<rev>`, as on
-/// a CI checkout.
+/// branch's own.
 pub fn fork_point(dir: &Path, rev: &str) -> anyhow::Result<String> {
-    let commit = [rev.to_string(), format!("origin/{rev}")]
+    let commit = commit(dir, rev)?;
+    Ok(git_line(dir, &["merge-base", &commit, "HEAD"]).unwrap_or(commit))
+}
+
+/// The commit `rev` names. A missing local branch falls back to
+/// `origin/<rev>`, as on a CI checkout.
+pub fn commit(dir: &Path, rev: &str) -> anyhow::Result<String> {
+    [rev.to_string(), format!("origin/{rev}")]
         .into_iter()
         .find_map(|r| {
             git_line(
@@ -116,8 +122,7 @@ pub fn fork_point(dir: &Path, rev: &str) -> anyhow::Result<String> {
                 ],
             )
         })
-        .with_context(|| format!("unknown git revision {rev:?}"))?;
-    Ok(git_line(dir, &["merge-base", &commit, "HEAD"]).unwrap_or(commit))
+        .with_context(|| format!("unknown git revision {rev:?}"))
 }
 
 fn git_line(dir: &Path, args: &[&str]) -> Option<String> {

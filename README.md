@@ -75,7 +75,7 @@ claude mcp add doppelscan -- doppelscan mcp
 | `doppelscan at <file>:<lines>` | Is the code at these lines duplicated elsewhere? |
 | `doppelscan similar --lang ts` | Does the snippet on stdin already exist? |
 | `doppelscan near` | Functions that match except for statements added, removed or changed, and the lines that differ. |
-| `doppelscan check` | Fail only on duplication a change adds, against a baseline or a git revision. |
+| `doppelscan check` | Fail only on duplication a change adds, against a baseline or a git revision (`--base`: where the branch left it; with `--exact-base`, the revision itself, as during a merge). |
 | `doppelscan baseline` | Accept today's duplication, so it can be paid down bit by bit. |
 | `doppelscan init` | Write a commented `.doppelscan.toml`. |
 | `doppelscan config` | Show the settings in use and where each comes from. |

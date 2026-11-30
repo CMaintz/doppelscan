@@ -67,6 +67,10 @@ enum Command {
         /// Compare against this git revision instead of a baseline file.
         #[arg(long, conflicts_with = "baseline")]
         base: Option<String>,
+        /// Compare against the --base revision itself, not where HEAD left
+        /// it. For a merge in progress: `--base MERGE_HEAD --exact-base`.
+        #[arg(long, requires = "base")]
+        exact_base: bool,
         /// Baseline file [default: the nearest .doppelscan-baseline.json in
         /// PATH or above it, up to the repository root].
         #[arg(long)]
@@ -208,10 +212,20 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Similar { file, lang, common } => similar(&engine, file, lang, &common),
         Command::Check {
             base,
+            exact_base,
             baseline,
             check_min_tokens,
             common,
-        } => return check(&engine, base, baseline, check_min_tokens, &common),
+        } => {
+            let base = base.map(|rev| {
+                if exact_base {
+                    Against::Exact(rev)
+                } else {
+                    Against::Rev(rev)
+                }
+            });
+            return check(&engine, base, baseline, check_min_tokens, &common);
+        }
         Command::Baseline {
             prune,
             output,
@@ -495,13 +509,13 @@ fn read_snippet(file: Option<&Path>) -> anyhow::Result<String> {
 
 fn check(
     engine: &Engine,
-    base: Option<String>,
+    base: Option<Against>,
     baseline: Option<PathBuf>,
     check_min_tokens: Option<u32>,
     common: &Common,
 ) -> anyhow::Result<ExitCode> {
     let against = match (base, baseline.or_else(|| Baseline::find(&common.path))) {
-        (Some(rev), _) => Against::Rev(rev),
+        (Some(base), _) => base,
         (None, Some(file)) => Against::File(file),
         (None, None) => Against::Rev("HEAD".into()),
     };

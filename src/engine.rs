@@ -345,8 +345,12 @@ fn snippet_text(code: &str, lang: usize) -> String {
 pub enum Against {
     /// A baseline file written by `doppelscan baseline`.
     File(PathBuf),
-    /// The same scan at a git revision.
+    /// The same scan where the branch left a git revision: its merge-base
+    /// with HEAD.
     Rev(String),
+    /// The same scan at a git revision itself, with no merge-base: for a
+    /// merge in progress, whose HEAD is still the branch's old tip.
+    Exact(String),
 }
 
 impl Against {
@@ -356,7 +360,7 @@ impl Against {
     pub fn config_root(&self, scanned: &Path) -> anyhow::Result<PathBuf> {
         match self {
             Against::File(path) => baseline_root(path),
-            Against::Rev(_) => Ok(scanned.to_path_buf()),
+            Against::Rev(_) | Against::Exact(_) => Ok(scanned.to_path_buf()),
         }
     }
 
@@ -367,7 +371,7 @@ impl Against {
                 let shown = path.display().to_string();
                 shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_string()
             }
-            Against::Rev(rev) => rev.clone(),
+            Against::Rev(rev) | Against::Exact(rev) => rev.clone(),
         }
     }
 }
@@ -431,17 +435,30 @@ impl Engine {
         match against {
             Against::File(path) => against_file(root, path, opts),
             Against::Rev(rev) => {
-                let (base, opts) = self.scan_rev(root, rev, opts)?;
-                let baseline = Baseline::from_analysis(&base, &opts);
-                let root = root.to_path_buf();
-                Ok(Comparison {
-                    baseline,
-                    opts,
-                    root,
-                    shown: String::new(),
-                })
+                let commit = crate::git::fork_point(repo_dir(root), rev)?;
+                self.commit_comparison(root, &commit, opts)
+            }
+            Against::Exact(rev) => {
+                let commit = crate::git::commit(repo_dir(root), rev)?;
+                self.commit_comparison(root, &commit, opts)
             }
         }
+    }
+
+    fn commit_comparison(
+        &self,
+        root: &Path,
+        commit: &str,
+        opts: &ScanOptions,
+    ) -> anyhow::Result<Comparison> {
+        let (base, opts) = self.scan_rev(root, commit, opts)?;
+        let baseline = Baseline::from_analysis(&base, &opts);
+        Ok(Comparison {
+            baseline,
+            opts,
+            root: root.to_path_buf(),
+            shown: String::new(),
+        })
     }
 
     /// The baseline in `file` without what a scan of everything it describes
@@ -472,13 +489,13 @@ impl Engine {
         })
     }
 
-    /// `root` at the fork point of `rev`, with paths shown as a working-tree
+    /// `root` at `commit`, with paths shown as a working-tree
     /// scan with the same options would show them. Also returns those
     /// options, narrowed to leave out submodules on both sides.
     pub fn scan_rev(
         &self,
         root: &Path,
-        rev: &str,
+        commit: &str,
         opts: &ScanOptions,
     ) -> anyhow::Result<(Analysis, ScanOptions)> {
         let started = Instant::now();
@@ -489,8 +506,7 @@ impl Engine {
             }
             None => String::new(),
         };
-        let commit = crate::git::fork_point(repo_dir(root), rev)?;
-        let revision = crate::git::read_revision(root, &commit, opts, &prefix)?;
+        let revision = crate::git::read_revision(root, commit, opts, &prefix)?;
         let mut opts = opts.clone();
         let submodules = revision.submodules.iter().map(|s| format!("{s}/**"));
         opts.exclude.extend(submodules);

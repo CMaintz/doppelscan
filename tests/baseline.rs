@@ -705,6 +705,43 @@ fn check_against_a_branch_uses_the_fork_point() {
     assert_eq!(code, 0, "{out}");
 }
 
+// Catches `--exact-base` still taking the fork point: while the target
+// merges in, HEAD is the branch's old tip, so the fork point is the old base
+// and the target's own clones would count as the branch's.
+#[test]
+fn check_with_exact_base_compares_against_the_revision_itself() {
+    let dir = repo("exact");
+    git(&dir, &["branch", "-m", "trunk"]);
+    git(&dir, &["branch", "feature"]);
+    write_all(
+        &dir,
+        &[
+            ("src/c.ts", renamed(PARSE_ROWS, 1)),
+            ("src/d.ts", renamed(PARSE_ROWS, 2)),
+        ],
+    );
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-qm", "trunk adds a clone"]);
+    git(&dir, &["checkout", "-q", "feature"]);
+    git(&dir, &["merge", "-q", "--no-ff", "--no-commit", "trunk"]);
+
+    let (code, out) = doppelscan(&dir, &["check", "--base", "MERGE_HEAD"]);
+    assert_eq!(code, 1, "the fork point predates trunk's clone: {out}");
+    let (code, out) = doppelscan(&dir, &["check", "--base", "MERGE_HEAD", "--exact-base"]);
+    assert_eq!(code, 0, "{out}");
+
+    write_all(&dir, &[("src/e.ts", renamed(PARSE_ROWS, 3))]);
+    let (code, out) = doppelscan(&dir, &["check", "--base", "MERGE_HEAD", "--exact-base"]);
+    assert_eq!(code, 1, "a copy the merge adds is still new: {out}");
+}
+
+// Catches `--exact-base` without a revision silently comparing against HEAD.
+#[test]
+fn exact_base_needs_a_base() {
+    let dir = repo("exact-alone");
+    assert_eq!(doppelscan(&dir, &["check", "--exact-base"]).0, 2);
+}
+
 // Catches `--base main` failing on CI checkouts, which only have the
 // remote-tracking branch.
 #[test]
